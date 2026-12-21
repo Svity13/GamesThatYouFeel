@@ -33,9 +33,3 @@ and it is often wrong. The story is short and scripted.
 
 ## AI use
 Code was written with help from Claude (Anthropic)
-Team members can explain the code they committed.
-
-# NavigatingWithoutSightHCI
-Group Project for the Human Computer Interaction
-
->>>>>>> 46f273ffc065dae478cc5c2d745a92b3e4e7cdce
