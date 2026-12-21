@@ -6,13 +6,20 @@ extends Node2D
 const SCREEN = Vector2(1152, 648)
 const TIME_LIMIT = 10.0
 const NEUTRAL_LIMIT = 0.15   # placeholder: below this, a scene average counts as calm
+const FLICKER_THRESHOLD = 0.8   # fear level (0 to 1) needed before the lights flicker
 const STARTLE_LIMIT = 0.25   # placeholder: peak score after the scare that counts as a reaction
 const STATES = ["calm", "anxious", "scared"]
 const TRACKER_PORT = 5005
 const COMMAND_PORT = 5006
 
 # Each scene has: text (by emotion), answers (by emotion, "t" = text, "s" = suspicion points),
-# "next" (which scene comes next, by the emotion sensed while answering) and optionally "scare".
+# "next" (which scene comes next, by the emotion sensed while answering),
+# optionally "scare" (the clock falls) and "room" (where the scene takes place).
+# Answers can also carry "confess": true and "moved": true (the player showed compassion or guilt).
+#
+# Story order:
+# intro -> (cold / kind) -> door -> [scare 1: clock] -> after -> (offer) -> photo -> walk -> painting
+#   -> phone -> voice -> lights -> dark -> [scare 2: bulb] -> hush -> (comfort) -> memory -> news -> final -> end
 const SCENES = {
 	"intro": {
 		"text": {"neutral": "Where were you last night at nine?"},
@@ -57,7 +64,7 @@ const SCENES = {
 				{"t": "Please, I want to go home.", "s": 0},
 				{"t": "I heard something outside.", "s": 0},
 				{"t": "Say nothing", "s": 1}]},
-		"scare": true,
+		"scare": "clock",
 		"next": {"default": "after"},
 	},
 	"after": {
@@ -83,7 +90,7 @@ const SCENES = {
 				{"t": "I thought someone was here.", "s": 0},
 				{"t": "I want this to be over.", "s": 0},
 				{"t": "Say nothing", "s": 1}]},
-		"next": {"scared": "offer", "default": "final"},
+		"next": {"scared": "offer", "default": "photo"},
 	},
 	"offer": {
 		"text": {"neutral": "I can help you. A deal. But I need the truth. Where is the painting?"},
@@ -91,14 +98,194 @@ const SCENES = {
 			{"t": "It's in the cellar.", "s": 0, "confess": true},
 			{"t": "I don't know anything.", "s": 1},
 			{"t": "Say nothing", "s": 1}]},
-		"next": {"default": "end"},
+		"next": {"default": "photo"},
+	},
+	"photo": {
+		"text": {
+			"neutral": "He slides a photo across the desk. A boy of eight, missing a front tooth. \"The museum guard's son. His father was fired after the theft. Look at him.\"",
+			"calm": "He slides a photo across the desk. A boy of eight, missing a front tooth. \"The guard's son. His father lost his job because of you. You feel nothing? Look again.\"",
+			"anxious": "He slides a photo across the desk. A boy of eight, missing a front tooth. \"The guard's son.\" Your eyes keep sliding away. \"Do not look away. Look at him.\"",
+			"scared": "He slides a photo across the desk. A boy of eight, missing a front tooth. Your eyes are wet. \"Good. Then you still feel something. The guard's son. Look at him.\""},
+		"answers": {
+			"neutral": [
+				{"t": "I am sorry for him.", "s": 0, "moved": true},
+				{"t": "That has nothing to do with me.", "s": 1},
+				{"t": "Say nothing", "s": 1}],
+			"scared": [
+				{"t": "I never wanted a child hurt.", "s": 0, "moved": true},
+				{"t": "Please, stop showing me this.", "s": 0},
+				{"t": "Say nothing", "s": 1}]},
+		"next": {"default": "walk"},
+	},
+	"walk": {
+		"room": "cellar",
+		"text": {
+			"neutral": "Come with me. Down the stairs. I want to show you something. Do you recognise this place?",
+			"calm": "Walk with me. You are not even curious where we are going? Do you recognise this place?",
+			"anxious": "Careful on the stairs. Your hands are shaking. Do you recognise this place?",
+			"scared": "Stay close. I know it is dark down here. Do you recognise this place?"},
+		"answers": {
+			"neutral": [
+				{"t": "I have never been here.", "s": 1},
+				{"t": "It looks like a storage room.", "s": 0},
+				{"t": "Say nothing", "s": 1}],
+			"scared": [
+				{"t": "Please, where are we going?", "s": 0},
+				{"t": "I have never been here.", "s": 1},
+				{"t": "Say nothing", "s": 1}]},
+		"next": {"default": "painting"},
+	},
+	"painting": {
+		"room": "cellar",
+		"text": {
+			"neutral": "There. The stolen painting, behind those crates. Somebody hid it down here. Who?",
+			"calm": "There. The stolen painting. You look at it like a stranger. Who hid it down here?",
+			"anxious": "There. The stolen painting. You cannot even look at it, can you? Who hid it?",
+			"scared": "There. The stolen painting. Take a breath. Who hid it down here?"},
+		"answers": {
+			"neutral": [
+				{"t": "I do not know.", "s": 1},
+				{"t": "It was not me.", "s": 0},
+				{"t": "Say nothing", "s": 1}],
+			"scared": [
+				{"t": "I was told to hide it.", "s": 0, "confess": true},
+				{"t": "I do not know.", "s": 1},
+				{"t": "Say nothing", "s": 1}]},
+		"next": {"default": "phone"},
+	},
+	"phone": {
+		"room": "cellar",
+		"text": {
+			"neutral": "Somewhere in the dark, a phone starts to ring. You cannot see one. The detective holds out his hand. \"It is for you. He asked for you by name.\"",
+			"calm": "A phone rings somewhere in the dark. You do not move. \"Not even curious?\" He holds out his hand. \"It is for you.\"",
+			"anxious": "A phone rings in the dark. Your shoulders jump. \"Easy,\" he says, holding out his hand. \"It is for you.\"",
+			"scared": "A phone rings in the dark, and will not stop. He holds out his hand. \"It is for you. Take it. You are not alone.\""},
+		"answers": {"neutral": [
+			{"t": "Give it to me.", "s": 0},
+			{"t": "I do not know who it is.", "s": 1},
+			{"t": "Say nothing", "s": 1}]},
+		"next": {"default": "voice"},
+	},
+	"voice": {
+		"room": "cellar",
+		"text": {
+			"neutral": "A man whispers: \"Say nothing. Remember what I told you.\" Then only the dial tone. \"Do you know that voice?\"",
+			"calm": "A man whispers: \"Say nothing. Remember what I told you.\" Your face does not change. \"You know that voice. Who is it?\"",
+			"anxious": "A man whispers: \"Say nothing. Remember what I told you.\" You grip the phone too hard. \"You know that voice. Who is it?\"",
+			"scared": "A man whispers: \"Say nothing. Remember what I told you.\" You start to shake. \"You know that voice,\" he says gently. \"Who is it?\""},
+		"answers": {
+			"neutral": [
+				{"t": "It is my brother.", "s": 0, "confess": true},
+				{"t": "I have never heard it.", "s": 1},
+				{"t": "Say nothing", "s": 1}],
+			"scared": [
+				{"t": "My brother. Please help me.", "s": 0, "confess": true},
+				{"t": "I do not know. Please.", "s": 1},
+				{"t": "Say nothing", "s": 1}]},
+		"next": {"default": "lights"},
+	},
+	"lights": {
+		"room": "cellar",
+		"text": {
+			"neutral": "The bulb is flickering. This place gives everyone the creeps. Do you want to leave?",
+			"calm": "The bulb is flickering and you do not even blink. Do you want to leave?",
+			"anxious": "The bulb is flickering and you are sweating. Do you want to leave?",
+			"scared": "The light is dying. Do you want to leave? Then give me the truth."},
+		"answers": {"neutral": [
+			{"t": "Yes, please.", "s": 0},
+			{"t": "I am fine here.", "s": 1},
+			{"t": "Say nothing", "s": 1}]},
+		"next": {"default": "dark"},
+	},
+	"dark": {
+		"room": "cellar",
+		"scare": "bulb",
+		"text": {
+			"neutral": "Wait. Do you hear that? Something is moving behind the crates. Who else knows you are down here?",
+			"calm": "Wait. Something is moving behind the crates, and you do not even turn your head. Who else knows you are here?",
+			"anxious": "Wait. Something is moving behind the crates. You heard it too. Who else knows you are down here?",
+			"scared": "Shh. Do not move. Something is behind the crates. Who else knows you are down here?"},
+		"answers": {
+			"neutral": [
+				{"t": "Nobody. I came alone.", "s": 1},
+				{"t": "Whoever hid the painting.", "s": 0},
+				{"t": "Say nothing", "s": 1}],
+			"scared": [
+				{"t": "Please, let us go back up.", "s": 0},
+				{"t": "Whoever hid the painting.", "s": 0},
+				{"t": "Say nothing", "s": 1}]},
+		"next": {"default": "hush"},
+	},
+	"hush": {
+		"room": "cellar",
+		"text": {
+			"neutral": "The bulb is dead. Something ran past us in the dark. \"Rats,\" he says, not steadily. Do you want to go back up?",
+			"calm": "The bulb burst and you did not even flinch. Nobody is that calm in the dark. Who taught you that?",
+			"anxious": "The bulb burst and you jumped. Something was behind those crates. Did you see its eyes?",
+			"scared": "You are shaking. Did you see its eyes? Something was behind those crates. Do you want to go back up?"},
+		"answers": {
+			"neutral": [
+				{"t": "Yes. Please. Now.", "s": 0},
+				{"t": "It was only the pipes.", "s": 1},
+				{"t": "Say nothing", "s": 1}],
+			"calm": [
+				{"t": "Rats do not scare me.", "s": 1},
+				{"t": "Let us go back up.", "s": 0},
+				{"t": "Say nothing", "s": 1}],
+			"anxious": [
+				{"t": "I saw something. I am sure.", "s": 0},
+				{"t": "I saw nothing.", "s": 1},
+				{"t": "Say nothing", "s": 1}],
+			"scared": [
+				{"t": "I saw eyes. Take me up.", "s": 0},
+				{"t": "I did not see anything.", "s": 1},
+				{"t": "Say nothing", "s": 1}]},
+		"next": {"scared": "comfort", "default": "memory"},
+	},
+	"comfort": {
+		"room": "cellar",
+		"text": {"neutral": "Here. Sit on the crate for a moment. Breathe. Nobody is going to hurt you. Then tell me the truth."},
+		"answers": {"neutral": [
+			{"t": "Thank you.", "s": 0},
+			{"t": "I will tell you everything.", "s": 0, "confess": true},
+			{"t": "Say nothing", "s": 1}]},
+		"next": {"default": "memory"},
+	},
+	"memory": {
+		"text": {
+			"neutral": "Back upstairs, he looks tired. \"My daughter was nine when someone I trusted lied to me. I still wonder what I missed. Do you lie to people who love you?\"",
+			"calm": "Back upstairs. \"My daughter was nine when someone I trusted lied to me.\" He studies you. \"You listen like a stone. Do you lie to people who love you?\"",
+			"anxious": "Back upstairs. \"My daughter was nine when someone I trusted lied to me.\" You twist your hands. \"Do you lie to people who love you?\"",
+			"scared": "Back upstairs. \"My daughter was nine when someone I trusted lied to me.\" His voice cracks a little. \"You are afraid, and I understand. Do you lie to people who love you?\""},
+		"answers": {"neutral": [
+			{"t": "Yes. More than I should.", "s": 0, "moved": true},
+			{"t": "No. Never.", "s": 1},
+			{"t": "Say nothing", "s": 1}]},
+		"next": {"default": "news"},
+	},
+	"news": {
+		"text": {
+			"neutral": "An officer whispers in his ear. \"Your brother was arrested an hour ago. He says it was all your idea. Is that true?\"",
+			"calm": "An officer whispers in his ear. \"Your brother was arrested an hour ago. He says it was your idea.\" He leans in. \"Still calm? Is that true?\"",
+			"anxious": "An officer whispers in his ear. \"Your brother was arrested an hour ago. He says it was your idea.\" Your breath catches. \"Is that true?\"",
+			"scared": "An officer whispers in his ear. \"Your brother was arrested. He is in the next room, blaming you.\" The room feels very small. \"Is that true?\""},
+		"answers": {
+			"neutral": [
+				{"t": "He is lying. Leave him out.", "s": 1},
+				{"t": "It was me. Let him go.", "s": 0, "confess": true, "moved": true},
+				{"t": "Say nothing", "s": 1}],
+			"scared": [
+				{"t": "Please do not hurt him.", "s": 0, "moved": true},
+				{"t": "It was me. Let him go.", "s": 0, "confess": true, "moved": true},
+				{"t": "Say nothing", "s": 1}]},
+		"next": {"default": "final"},
 	},
 	"final": {
 		"text": {
-			"neutral": "Last question. Who are you protecting?",
-			"calm": "Last question. You never flinch. Who are you protecting?",
-			"anxious": "Last question. Your voice is unsteady. Who are you protecting?",
-			"scared": "Last question. You are afraid of someone. Who?"},
+			"neutral": "Back upstairs. Sit. Last question. Who are you protecting?",
+			"calm": "Back upstairs. You are still calm. Last question. Who are you protecting?",
+			"anxious": "Back upstairs. Your voice is unsteady. Last question. Who are you protecting?",
+			"scared": "Back upstairs. You are afraid of someone. Last question. Who?"},
 		"answers": {
 			"neutral": [
 				{"t": "My brother.", "s": 0},
@@ -116,7 +303,7 @@ const SCENES = {
 	},
 }
 
-const MENU_TEXT = "You are being questioned about a stolen painting. Answer before the red bar runs out. Your answers, and in B and C your expression, change the story.\n\nIn B and C your webcam is used to estimate whether you look calm, anxious or scared. The video is processed live on this computer and is never shown, saved or sent anywhere. Only numbers are saved. The estimate is a rough guess and is often wrong.\n\nMid-game there is a sudden noise and a flash of light (a clock falls). In C you can see the estimate, correct it and switch sensing off. You can stop at any time (Esc)."
+const MENU_TEXT = "You are being questioned about a stolen painting. Answer before the red bar runs out. Your answers, and in B and C your expression, change the story and where it takes you.\n\nIn B and C your webcam is used to estimate whether you look calm, anxious or scared. The video is processed live on this computer and is never shown, saved or sent anywhere. Only numbers are saved. The estimate is a rough guess and is often wrong.\n\nTwice during the game there is a sudden noise and a flash of light (a clock falls, a light bursts). In C you can see the estimate, correct it and switch sensing off. You can stop at any time (Esc)."
 
 var condition = "C"
 var sensing_on = true
@@ -130,9 +317,15 @@ var override_state = ""
 var timer_left = TIME_LIMIT
 var suspicion = 0
 var confessed = false
+var moved = false
 var mood_counts = {"calm": 0, "anxious": 0, "scared": 0}
 var startle_state = "unknown"
+var startle_state_2 = "unknown"
 var rows = PackedStringArray()
+
+# Where the story is happening
+var room = "interrogation"
+var fade = 0.0
 
 # Data from the tracker
 var udp
@@ -158,6 +351,8 @@ var sum_scared = 0.0
 
 # The scare (falling clock)
 var clock_state = "wall"
+var bulb_state = "on"
+var scare_kind = "clock"
 var scare_t = 0.0
 var scare_impact_done = false
 var buildup = 0.0
@@ -179,7 +374,6 @@ var light_level = 1.0
 var dialogue_label
 var choice_row
 var timer_bar
-var footer_label
 var sense_box
 var estimate_label
 var calm_bar
@@ -191,12 +385,14 @@ var menu_status
 var menu_notice
 var id_input
 var consent_box
-var fullscreen_button
 var crash_player
+var bang_player
 var ending_overlay
 var ending_title
 var ending_text
 var ending_summary
+var ending_art
+var ending_kind = "free"
 
 
 func _ready():
@@ -216,6 +412,9 @@ func _ready():
 	crash_player = AudioStreamPlayer.new()
 	crash_player.stream = make_noise(0.7, 0.45)
 	add_child(crash_player)
+	bang_player = AudioStreamPlayer.new()
+	bang_player.stream = make_noise(1.1, 0.6, 42.0)
+	add_child(bang_player)
 
 	build_ui()
 	show_menu()
@@ -275,10 +474,12 @@ func build_ui():
 	dialogue_label = RichTextLabel.new()
 	dialogue_label.bbcode_enabled = true
 	dialogue_label.scroll_active = false
-	dialogue_label.position = Vector2(48, 404)
-	dialogue_label.size = Vector2(1056, 72)
-	dialogue_label.add_theme_font_size_override("normal_font_size", 26)
-	dialogue_label.add_theme_font_size_override("bold_font_size", 26)
+	dialogue_label.fit_content = false
+	dialogue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dialogue_label.position = Vector2(48, 386)
+	dialogue_label.size = Vector2(1056, 114)
+	dialogue_label.add_theme_font_size_override("normal_font_size", 22)
+	dialogue_label.add_theme_font_size_override("bold_font_size", 22)
 	layer.add_child(dialogue_label)
 
 	choice_row = HBoxContainer.new()
@@ -297,13 +498,6 @@ func build_ui():
 	timer_bar.add_theme_stylebox_override("background", make_style(Color(0.15, 0.1, 0.1), Color(0, 0, 0, 0), 0))
 	timer_bar.add_theme_stylebox_override("fill", make_style(Color(0.91, 0.31, 0.23), Color(0, 0, 0, 0), 0))
 	layer.add_child(timer_bar)
-
-	footer_label = Label.new()
-	footer_label.position = Vector2(24, 608)
-	footer_label.size = Vector2(1104, 30)
-	footer_label.add_theme_font_size_override("font_size", 16)
-	footer_label.modulate = Color(1, 1, 1, 0.55)
-	layer.add_child(footer_label)
 
 	# Open-sensing panel (condition C only): shows what the game senses and lets the player correct it
 	sense_box = VBoxContainer.new()
@@ -382,15 +576,21 @@ func build_ui():
 	ending_overlay.size = SCREEN
 	ending_overlay.visible = false
 	layer.add_child(ending_overlay)
+	ending_art = Control.new()
+	ending_art.position = Vector2(740, 100)
+	ending_art.size = Vector2(360, 440)
+	ending_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ending_art.draw.connect(draw_ending_art)
+	ending_overlay.add_child(ending_art)
 	var ending_box = VBoxContainer.new()
-	ending_box.position = Vector2(120, 50)
-	ending_box.custom_minimum_size = Vector2(912, 0)
+	ending_box.position = Vector2(80, 50)
+	ending_box.custom_minimum_size = Vector2(620, 0)
 	ending_box.add_theme_constant_override("separation", 14)
 	ending_overlay.add_child(ending_box)
-	add_label(ending_box, "ENDING", 16, Color(0.7, 0.7, 0.7), 912)
-	ending_title = add_label(ending_box, "", 44, Color(0.91, 0.31, 0.23), 912)
-	ending_text = add_label(ending_box, "", 26, Color(0.95, 0.95, 0.95), 912)
-	ending_summary = add_label(ending_box, "", 17, Color(0.75, 0.85, 1.0), 912)
+	add_label(ending_box, "ENDING", 16, Color(0.7, 0.7, 0.7), 620)
+	ending_title = add_label(ending_box, "", 40, Color(0.91, 0.31, 0.23), 620)
+	ending_text = add_label(ending_box, "", 24, Color(0.95, 0.95, 0.95), 620)
+	ending_summary = add_label(ending_box, "", 17, Color(0.75, 0.85, 1.0), 620)
 	var end_buttons = HBoxContainer.new()
 	end_buttons.add_theme_constant_override("separation", 12)
 	ending_box.add_child(end_buttons)
@@ -407,14 +607,6 @@ func build_ui():
 	quit_button.pressed.connect(quit_game)
 	end_buttons.add_child(quit_button)
 
-	# Fullscreen button (on top of everything)
-	fullscreen_button = Button.new()
-	fullscreen_button.text = "Fullscreen (F)"
-	fullscreen_button.focus_mode = Control.FOCUS_NONE
-	fullscreen_button.position = Vector2(24, 12)
-	style_button(fullscreen_button, 14)
-	fullscreen_button.pressed.connect(toggle_fullscreen)
-	layer.add_child(fullscreen_button)
 
 
 func toggle_fullscreen():
@@ -482,15 +674,18 @@ func sensing_active():
 
 # ---------- Game flow ----------
 
-func make_noise(duration, volume):
-	# A short fading burst of noise used as the crash sound.
+func make_noise(duration, volume, pitch = 70.0):
+	# A low thud mixed with some noise, fading out like a heavy object landing.
 	var rate = 22050
 	var count = int(duration * rate)
 	var data = PackedByteArray()
 	data.resize(count * 2)
 	for i in count:
+		var seconds = float(i) / rate
 		var envelope = pow(1.0 - float(i) / count, 2.0)
-		var sample = int(randf_range(-1.0, 1.0) * envelope * volume * 32767)
+		var thud = sin(TAU * pitch * seconds)
+		var noise = randf_range(-1.0, 1.0)
+		var sample = int((0.7 * thud + 0.3 * noise) * envelope * volume * 32767)
 		data.encode_s16(i * 2, sample)
 	var wav = AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
@@ -544,9 +739,14 @@ func start_game(chosen):
 	last_state = "neutral"
 	suspicion = 0
 	confessed = false
+	moved = false
 	mood_counts = {"calm": 0, "anxious": 0, "scared": 0}
 	startle_state = "unknown"
+	startle_state_2 = "unknown"
 	clock_state = "wall"
+	bulb_state = "on"
+	room = "interrogation"
+	fade = 0.0
 	rows = PackedStringArray()
 	sense_switch.button_pressed = true
 	sense_box.visible = condition == "C"
@@ -561,6 +761,11 @@ func clear_choices():
 
 func show_scene():
 	var scene = SCENES[scene_id]
+	# Moving to a new location fades through black.
+	var new_room = scene.get("room", "interrogation")
+	if new_room != room:
+		room = new_room
+		fade = 1.0
 	var variant = "neutral"
 	if sensing_on and STATES.has(last_state):
 		variant = last_state
@@ -576,7 +781,6 @@ func show_scene():
 	sum_scared = 0.0
 	timer_left = TIME_LIMIT
 	timer_bar.value = TIME_LIMIT
-	footer_label.text = ""
 	phase = "typing"
 
 
@@ -586,7 +790,7 @@ func begin_answering():
 		button.text = current_answers[i]["t"]
 		button.custom_minimum_size = Vector2(0, 64)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		style_button(button)
+		style_button(button, 20)
 		button.pressed.connect(answer.bind(i, false))
 		choice_row.add_child(button)
 	timer_left = TIME_LIMIT
@@ -631,6 +835,8 @@ func answer(index, timed_out):
 	suspicion += chosen["s"]
 	if chosen.get("confess", false):
 		confessed = true
+	if chosen.get("moved", false):
+		moved = true
 	if sensing_on:
 		if STATES.has(final_state):
 			last_state = final_state
@@ -649,8 +855,8 @@ func answer(index, timed_out):
 	next_scene_id = choose_next(scene, final_state if sensing_on else "")
 	clear_choices()
 	await get_tree().create_timer(0.6).timeout
-	if scene.get("scare", false):
-		start_scare()
+	if scene.get("scare", "") != "":
+		start_scare(scene["scare"])
 	else:
 		go_to_next()
 
@@ -665,7 +871,8 @@ func go_to_next():
 
 # ---------- The scare: a clock falls off the wall ----------
 
-func start_scare():
+func start_scare(kind):
+	scare_kind = kind
 	phase = "scare"
 	scare_t = 0.0
 	scare_impact_done = false
@@ -682,10 +889,17 @@ func start_scare():
 
 func scare_impact():
 	scare_impact_done = true
-	clock_state = "fallen"
-	crash_player.play()
-	impact_flash = 0.9
-	shake_strength = 14.0
+	if scare_kind == "clock":
+		clock_state = "fallen"
+		crash_player.play()
+		impact_flash = 0.9
+		shake_strength = 14.0
+	else:
+		bulb_state = "burst"
+		bang_player.play()
+		crash_player.play()
+		impact_flash = 1.0
+		shake_strength = 20.0
 
 
 func update_scare(delta):
@@ -693,7 +907,7 @@ func update_scare(delta):
 	buildup = 0.0
 	if scare_t < 1.55:
 		buildup = clampf(scare_t / 1.2, 0.0, 1.0)
-	if scare_t >= 1.2 and clock_state == "wall":
+	if scare_kind == "clock" and scare_t >= 1.2 and clock_state == "wall":
 		clock_state = "falling"
 	if scare_t >= 1.2 and scare_t < 1.55 and randf() < 0.5:
 		light_level *= 0.3
@@ -731,13 +945,16 @@ func finish_scare():
 	var final_state = guess
 	if override_state != "":
 		final_state = override_state
-	startle_state = final_state
+	if scare_kind == "clock":
+		startle_state = final_state
+	else:
+		startle_state_2 = final_state
 	# The reaction to the scare decides how the detective speaks in the next scene.
 	if sensing_on and STATES.has(final_state):
 		last_state = final_state
 	else:
 		last_state = "neutral"
-	rows.append(",".join([condition, participant_id, "scare", "clock_falls", "0", "",
+	rows.append(",".join([condition, participant_id, "scare_" + scare_kind, "clock_falls" if scare_kind == "clock" else "bulb_bursts", "0", "",
 		"%.3f" % startle_peak_anxious, "%.3f" % startle_peak_scared, "%.2f" % face_fraction,
 		guess, override_state, str(sensing_on)]))
 	go_to_next()
@@ -746,16 +963,21 @@ func finish_scare():
 # ---------- Endings ----------
 
 func choose_ending():
+	# Placeholder thresholds: the story is longer now, so they are higher than before.
 	var stressed = mood_counts["anxious"] + mood_counts["scared"]
+	if confessed and moved:
+		return ["THE CONFESSION", "You told the truth, and you told it for the people you hurt. The detective switches off the lamp and sits down across from you. \"Thank you,\" he says quietly. \"That took courage.\" The red glow in his eyes fades. For the first time tonight, you can breathe.", "cuffed"]
 	if confessed:
-		return ["THE CONFESSION", "You told the truth. The detective switches off the lamp and sits down across from you. \"Thank you,\" he says quietly. \"That took courage.\" The red glow in his eyes fades. For the first time tonight, you can breathe."]
-	if condition != "A" and mood_counts["calm"] >= 3 and suspicion >= 2:
-		return ["IRON NERVES", "You never flinched. Not once. The detective stares at you for a long time. \"Nobody is that calm,\" he says, and locks the door. \"Nobody innocent.\""]
-	if suspicion <= 1:
-		return ["FREE TO GO", "The detective closes his notebook. \"You can go,\" he says. \"For now.\" The door opens. Behind you, the broken clock lies where it fell."]
-	if condition != "A" and stressed >= 3:
-		return ["THE LONG NIGHT", "Your hands will not stop shaking. \"Get some rest,\" the detective says, not unkindly. \"We will talk again in the morning.\" The lamp keeps swinging long after you leave."]
-	return ["WE WILL CHECK YOUR STORY", "The detective writes something down and does not show you. \"We will check your story,\" he says. \"Wait here.\" The door clicks shut."]
+		return ["A COLD TRUTH", "You told the truth, but only after there was nowhere left to hide. The detective writes it down without looking up. \"It is done,\" he says. The room is quiet. It does not feel like relief.", "cuffed"]
+	if moved:
+		return ["THE GUARD'S SON", "You did not confess, but something in you cracked. The detective closes the file. \"I will not forget that look,\" he says. \"Neither will you.\" On the way out you pass the boy's photograph, still on the desk.", "free"]
+	if condition != "A" and mood_counts["calm"] >= 10 and suspicion >= 5:
+		return ["IRON NERVES", "You never flinched. Not at the clock, not in the cellar, not when he spoke of your brother. The detective stares at you for a long time. \"Nobody is that calm,\" he says, and locks the door. \"Nobody innocent.\"", "cuffed"]
+	if suspicion <= 3:
+		return ["FREE TO GO", "The detective closes his notebook. \"You can go,\" he says. \"For now.\" The door opens. Behind you, the broken clock lies where it fell.", "free"]
+	if condition != "A" and stressed >= 8:
+		return ["THE LONG NIGHT", "Your hands will not stop shaking. \"Get some rest,\" the detective says, not unkindly. \"We will talk again in the morning.\" The lamp keeps swinging long after you leave.", "free"]
+	return ["WE WILL CHECK YOUR STORY", "The detective writes something down and does not show you. \"We will check your story,\" he says. \"Wait here.\" The door clicks shut.", "cuffed"]
 
 
 func show_end():
@@ -767,6 +989,8 @@ func show_end():
 	var ending = choose_ending()
 	ending_title.text = ending[0]
 	ending_text.text = ending[1]
+	ending_kind = ending[2]
+	ending_art.queue_redraw()
 
 	var rated = 0
 	var agreed = 0
@@ -785,13 +1009,41 @@ func show_end():
 		summary = "In this version the game read your face in secret and used it to change the story, the answers you were offered and the room."
 	else:
 		summary = "In this version the game showed you what it sensed and let you correct it."
-	if condition != "A":
-		summary += "\nYour expression was read as calm %d, anxious %d and scared %d times. Reaction to the falling clock: %s." % [mood_counts["calm"], mood_counts["anxious"], mood_counts["scared"], startle_state]
-		if rated > 0:
-			summary += "\nThe game's guess matched you %d of %d times (no correction counts as a match)." % [agreed, rated]
+	if condition != "A" and rated > 0:
+		summary += "\nThe game's guess matched you %d of %d times (no correction counts as a match)." % [agreed, rated]
 	summary += "\nLog saved to: " + path
 	ending_summary.text = summary
 	ending_overlay.visible = true
+
+
+func draw_ending_art():
+	var a = ending_art
+	if ending_kind == "cuffed":
+		# Handcuffs: two steel rings joined by a short chain
+		var steel = Color(0.78, 0.8, 0.86)
+		var shade = Color(0.22, 0.23, 0.27)
+		for centre in [Vector2(95, 220), Vector2(265, 220)]:
+			a.draw_arc(centre, 60, 0, TAU, 48, shade, 20.0)
+			a.draw_arc(centre, 60, 0, TAU, 48, steel, 12.0)
+			a.draw_arc(centre, 60, 3.7, 4.5, 8, Color(1, 1, 1, 0.75), 3.0)
+			a.draw_rect(Rect2(centre.x - 14, centre.y - 84, 28, 26), shade)
+			a.draw_rect(Rect2(centre.x - 11, centre.y - 81, 22, 20), steel)
+		for x in [168, 180, 192]:
+			a.draw_arc(Vector2(x, 220), 9, 0, TAU, 20, shade, 7.0)
+			a.draw_arc(Vector2(x, 220), 9, 0, TAU, 20, steel, 3.0)
+	else:
+		# Freedom: an open door and daylight spilling in
+		var light = Color(1.0, 0.95, 0.78)
+		a.draw_rect(Rect2(60, 40, 240, 340), Color(0.08, 0.06, 0.06))
+		a.draw_rect(Rect2(72, 52, 216, 316), light)
+		a.draw_colored_polygon(PackedVector2Array([Vector2(72, 368), Vector2(288, 368), Vector2(345, 430), Vector2(15, 430)]), Color(light.r, light.g, light.b, 0.35))
+		a.draw_colored_polygon(PackedVector2Array([Vector2(72, 52), Vector2(30, 80), Vector2(30, 340), Vector2(72, 368)]), Color(0.3, 0.15, 0.12))
+		a.draw_circle(Vector2(40, 215), 4, Color(0.7, 0.55, 0.3))
+		var figure = Color(0.1, 0.07, 0.07)
+		a.draw_circle(Vector2(180, 165), 16, figure)
+		a.draw_colored_polygon(PackedVector2Array([Vector2(162, 184), Vector2(198, 184), Vector2(208, 300), Vector2(152, 300)]), figure)
+		a.draw_rect(Rect2(160, 300, 16, 68), figure)
+		a.draw_rect(Rect2(184, 300, 16, 68), figure)
 
 
 func play_again():
@@ -865,10 +1117,19 @@ func update_look(delta):
 	calm_level = calmness
 
 	light_level = 1.0 - 0.4 * maxf(fear_level, anx_level)
-	var flicker_chance = (fear_level * 0.8 + anx_level * 0.3) * 0.15
+	if bulb_state == "burst" and room == "cellar":
+		light_level *= 0.25
+	# Lights only flicker once fear is past the threshold; below that they stay steady.
+	var flicker_chance = 0.0
+	if fear_level > FLICKER_THRESHOLD:
+		flicker_chance = (fear_level - FLICKER_THRESHOLD) / (1.0 - FLICKER_THRESHOLD) * 0.08
 	if randf() < flicker_chance:
 		light_level *= 0.35
+	# The bare bulb in the cellar flickers a little on its own.
+	if room == "cellar" and randf() < 0.012:
+		light_level *= 0.45
 
+	fade = move_toward(fade, 0.0, 1.2 * delta)
 	shake_strength = move_toward(shake_strength, 0.0, 30.0 * delta)
 	impact_flash = move_toward(impact_flash, 0.0, 3.0 * delta)
 	position = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * (fear_level * 4.0 + shake_strength)
@@ -908,7 +1169,7 @@ func _process(delta):
 	queue_redraw()
 
 
-# ---------- Drawing the room ----------
+# ---------- Drawing the rooms ----------
 
 func draw_oval(center, rx, ry, colour):
 	var points = PackedVector2Array()
@@ -944,17 +1205,7 @@ func draw_clock():
 		draw_line(landed, landed + Vector2(-15, -23), clock_colour, 2.0)
 
 
-func _draw():
-	var darkness = maxf(fear_level * 0.5, anx_level * 0.3)
-	var sway = sin(time_total * (1.5 + 4.0 * fear_level)) * (anx_level * 8.0 + fear_level * 22.0) + sin(time_total * 9.0) * buildup * 10.0
-	var lamp_x = 560.0 + sway
-
-	# Walls: warm red normally, cooler when calm, amber when anxious, deep red when scared
-	var wall = Color(0.2, 0.07, 0.07)
-	wall = wall.lerp(Color(0.1, 0.12, 0.2), calm_level * 0.5)
-	wall = wall.lerp(Color(0.26, 0.15, 0.05), anx_level * 0.7)
-	wall = wall.lerp(Color(0.38, 0.03, 0.03), fear_level * 0.8)
-	wall = wall.lerp(Color(0.04, 0.01, 0.01), darkness)
+func draw_interrogation_room(wall, darkness):
 	draw_rect(Rect2(Vector2.ZERO, SCREEN), wall)
 
 	# Door
@@ -962,7 +1213,7 @@ func _draw():
 	draw_rect(Rect2(60, 190, 110, 230), Color(0.35, 0.18, 0.15, 0.6), false, 3.0)
 	draw_circle(Vector2(152, 310), 4, Color(0.5, 0.35, 0.25, 0.7))
 
-	# Clock (falls during the scare)
+	# Clock (falls during the scare and stays broken for the rest of the game)
 	draw_clock()
 
 	# Board
@@ -975,6 +1226,71 @@ func _draw():
 	# Desk
 	draw_rect(Rect2(0, 410, 1152, 238), Color(0.1, 0.05, 0.05).lerp(Color(0.04, 0.02, 0.02), darkness))
 
+
+func draw_cellar_room(wall, darkness):
+	draw_rect(Rect2(Vector2.ZERO, SCREEN), wall)
+
+	# Brick lines on the wall
+	var brick = Color(0, 0, 0, 0.25)
+	for brick_row in 8:
+		var y = 40.0 + brick_row * 50.0
+		draw_line(Vector2(0, y), Vector2(1152, y), brick, 2.0)
+		var x = 0.0
+		if brick_row % 2 == 1:
+			x = 40.0
+		while x < 1152.0:
+			draw_line(Vector2(x, y), Vector2(x, y + 50.0), brick, 2.0)
+			x += 80.0
+
+	# Pipes
+	draw_rect(Rect2(0, 80, 1152, 14), Color(0.16, 0.17, 0.18))
+	draw_rect(Rect2(900, 80, 14, 330), Color(0.16, 0.17, 0.18))
+
+	# Stone floor
+	draw_rect(Rect2(0, 410, 1152, 238), Color(0.07, 0.07, 0.08).lerp(Color(0.03, 0.03, 0.04), darkness))
+
+	# Crates
+	for crate in [Rect2(40, 330, 100, 80), Rect2(930, 340, 120, 70), Rect2(990, 280, 100, 60)]:
+		draw_rect(crate, Color(0.22, 0.15, 0.09))
+		draw_rect(crate, Color(0.35, 0.24, 0.14, 0.8), false, 3.0)
+		draw_line(crate.position, crate.position + crate.size, Color(0.35, 0.24, 0.14, 0.6), 2.0)
+
+	# The stolen painting on an easel
+	var easel = Color(0.2, 0.14, 0.08)
+	draw_line(Vector2(720, 340), Vector2(700, 410), easel, 5.0)
+	draw_line(Vector2(850, 340), Vector2(870, 410), easel, 5.0)
+	draw_line(Vector2(785, 330), Vector2(785, 410), easel, 5.0)
+	draw_rect(Rect2(700, 130, 170, 200), Color(0.45, 0.33, 0.12))
+	draw_rect(Rect2(712, 142, 146, 176), Color(0.17, 0.12, 0.14))
+	draw_circle(Vector2(790, 200), 22, Color(0.85, 0.75, 0.5, 0.8))
+	draw_colored_polygon(PackedVector2Array([Vector2(712, 318), Vector2(712, 260), Vector2(760, 235), Vector2(810, 270), Vector2(858, 245), Vector2(858, 318)]), Color(0.08, 0.07, 0.1))
+
+
+func _draw():
+	var in_cellar = room == "cellar"
+	var darkness = maxf(fear_level * 0.5, anx_level * 0.3)
+	var sway = sin(time_total * (1.5 + 4.0 * fear_level)) * (anx_level * 8.0 + fear_level * 22.0) + sin(time_total * 9.0) * buildup * 10.0
+	var base_lamp_x = 560.0
+	var detective_shift = 0.0
+	if in_cellar:
+		base_lamp_x = 480.0
+		detective_shift = -190.0
+	var lamp_x = base_lamp_x + sway
+
+	# Walls: warm red upstairs, cold stone in the cellar; then tinted by your emotion
+	var wall = Color(0.2, 0.07, 0.07)
+	if in_cellar:
+		wall = Color(0.07, 0.1, 0.11)
+	wall = wall.lerp(Color(0.1, 0.12, 0.2), calm_level * 0.5)
+	wall = wall.lerp(Color(0.26, 0.15, 0.05), anx_level * 0.7)
+	wall = wall.lerp(Color(0.38, 0.03, 0.03), fear_level * 0.8)
+	wall = wall.lerp(Color(0.04, 0.01, 0.01), darkness)
+
+	if in_cellar:
+		draw_cellar_room(wall, darkness)
+	else:
+		draw_interrogation_room(wall, darkness)
+
 	# Light cone (cooler and steadier when calm, harsher when scared)
 	var lamp_colour = Color(1.0, 0.72, 0.45).lerp(Color(0.8, 0.88, 1.0), calm_level * 0.5)
 	for k in 3:
@@ -982,36 +1298,54 @@ func _draw():
 		draw_colored_polygon(PackedVector2Array([Vector2(lamp_x, 152), Vector2(lamp_x - spread, 470), Vector2(lamp_x + spread, 470)]),
 			Color(lamp_colour.r, lamp_colour.g, lamp_colour.b, 0.07 * light_level))
 
-	# Detective silhouette
+	# Detective silhouette (he stands further left in the cellar)
+	draw_set_transform(Vector2(detective_shift, 0.0), 0.0, Vector2.ONE)
 	var body = Color(0.05, 0.02, 0.02)
 	draw_colored_polygon(PackedVector2Array([Vector2(430, 410), Vector2(465, 350), Vector2(525, 335), Vector2(595, 335), Vector2(655, 350), Vector2(690, 410)]), body)
 	draw_oval(Vector2(560, 302), 36, 42, body)
 	draw_colored_polygon(PackedVector2Array([Vector2(515, 262), Vector2(525, 220), Vector2(595, 220), Vector2(605, 262)]), body)
 	draw_oval(Vector2(560, 262), 66, 10, body)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# General dimming
 	draw_rect(Rect2(Vector2.ZERO, SCREEN), Color(0, 0, 0, 0.22 + darkness * 0.35))
 
-	# Lamp
+	# Lamp: a shaded lamp upstairs, a bare bulb in the cellar
 	draw_line(Vector2(lamp_x, 0), Vector2(lamp_x, 118), Color(0.12, 0.06, 0.06), 3.0)
-	draw_colored_polygon(PackedVector2Array([Vector2(lamp_x - 15, 118), Vector2(lamp_x + 15, 118), Vector2(lamp_x + 42, 150), Vector2(lamp_x - 42, 150)]), Color(0.14, 0.08, 0.08))
+	if not in_cellar:
+		draw_colored_polygon(PackedVector2Array([Vector2(lamp_x - 15, 118), Vector2(lamp_x + 15, 118), Vector2(lamp_x + 42, 150), Vector2(lamp_x - 42, 150)]), Color(0.14, 0.08, 0.08))
+	else:
+		draw_rect(Rect2(lamp_x - 6, 112, 12, 16), Color(0.14, 0.1, 0.08))
 	draw_circle(Vector2(lamp_x, 154), 28, Color(lamp_colour.r, lamp_colour.g, lamp_colour.b, 0.12 * light_level))
 	draw_circle(Vector2(lamp_x, 154), 10, Color(1.0, 0.88, 0.65, light_level))
 
 	# Red eyes: glow with suspicion and with your fear
-	var glow = clampf(0.4 + 0.12 * suspicion + 0.5 * fear_level, 0.0, 1.0) * (0.7 + 0.3 * sin(time_total * 3.0))
+	draw_set_transform(Vector2(detective_shift, 0.0), 0.0, Vector2.ONE)
+	var glow = clampf(0.4 + 0.08 * suspicion + 0.5 * fear_level, 0.0, 1.0) * (0.7 + 0.3 * sin(time_total * 3.0))
 	draw_circle(Vector2(545, 303), 9, Color(1, 0.1, 0.1, glow * 0.25))
 	draw_circle(Vector2(575, 303), 9, Color(1, 0.1, 0.1, glow * 0.25))
 	draw_circle(Vector2(545, 303), 4.5, Color(1, 0.12, 0.1, glow))
 	draw_circle(Vector2(575, 303), 4.5, Color(1, 0.12, 0.1, glow))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# Red heartbeat pulse over the whole screen when scared
 	if fear_level > 0.05:
 		var pulse = 0.5 + 0.5 * sin(time_total * 6.0)
 		draw_rect(Rect2(Vector2.ZERO, SCREEN), Color(0.6, 0.0, 0.0, fear_level * 0.18 * pulse))
 
+	# Scare 2: two pale eyes in the dark behind the crates
+	if scare_kind == "bulb" and phase == "scare" and scare_t > 2.2 and scare_t < 3.2 and randf() < 0.85:
+		draw_circle(Vector2(1000, 262), 7, Color(0.9, 0.95, 1.0, 0.9))
+		draw_circle(Vector2(1030, 262), 7, Color(0.9, 0.95, 1.0, 0.9))
+		draw_circle(Vector2(1000, 262), 2.5, Color(0, 0, 0, 0.9))
+		draw_circle(Vector2(1030, 262), 2.5, Color(0, 0, 0, 0.9))
+
 	# Scare: blackout and the white flash at the moment of impact
 	if blackout > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, SCREEN), Color(0, 0, 0, blackout))
 	if impact_flash > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, SCREEN), Color(1, 1, 1, impact_flash * 0.6))
+
+	# Fade through black when the story moves to a new location
+	if fade > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, SCREEN), Color(0, 0, 0, fade))
