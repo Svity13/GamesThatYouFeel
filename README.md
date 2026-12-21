@@ -32,4 +32,4 @@ The emotion estimate is a simple rule on facial expression scores, not a true re
 and it is often wrong. The story is short and scripted.
 
 ## AI use
-AI tools were used to generate all of the source code for this project. They were also used to assist with debugging, improving the code, and writing the project documentation. The generated code was reviewed, tested, and adapted during development to ensure that it met the project's requirements. AI assistance was also used to improve the written explanations and presentation of the report.
+AI tools were used to generate all of the source code for this project. They were also used to assist with debugging, improving the code, and assisting with documentation. The generated code was reviewed, tested, and adapted during development to ensure that it met the project's requirements. AI assistance was used to proof-read the written explanations for accuracy.
