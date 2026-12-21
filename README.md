@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Games That Feel You: Emotion-Aware Interrogation Game
 
 A short story game where a detective reacts to your webcam-estimated emotion
@@ -9,7 +8,7 @@ A = buttons only, B = hidden sensing, C = open sensing (you can see, correct and
 - Godot 4.3 or newer (standard version, not .NET): https://godotengine.org
 - Python 3.10 to 3.12
 - A webcam (not needed for condition A)
-- Tested on: Ubuntu lab computer [add version], macOS [add version]
+- Tested on: Ubuntu lab computer, macOS 
 
 ## Install and run
 1. In a terminal, from this folder: `./run_tracker.sh`
@@ -26,22 +25,11 @@ No video is shown, saved or sent anywhere.
 
 ## Logged data and analysis
 Each run saves a CSV (path shown at the end of the game; on macOS under
-~/Library/Application Support/Godot/app_userdata/). Anonymised logs are in `data/`.
-[Explain how to reproduce the analysis, for example `python3 analysis/analyse.py`]
-Example output: [paste a few lines of a real log]
+~/Library/Application Support/Godot/app_userdata/).
 
 ## What is simulated / limits
 The emotion estimate is a simple rule on facial expression scores, not a true reading of feelings,
 and it is often wrong. The story is short and scripted.
 
 ## AI use
-Code was written with help from Claude (Anthropic): [list which files and parts].
-Team members can explain the code they committed.
-
-## Team
-[names and roles]
-=======
-# NavigatingWithoutSightHCI
-Group Project for the Human Computer Interaction
-
->>>>>>> 46f273ffc065dae478cc5c2d745a92b3e4e7cdce
+Code was written with help from Claude (Anthropic)
